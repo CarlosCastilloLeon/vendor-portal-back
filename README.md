@@ -1,9 +1,10 @@
 # Vendor Portal — Backend (.NET 10)
 
 API del Schaeffler Vendors Portal Brasil en ASP.NET Core (.NET 10, C#).
-Implementa el **login con JWT** y la **API de Payment Extract**: el frontend
-envía usuario y contraseña, recibe un token y lo manda en cada petición como
-`Authorization: Bearer <token>`.
+Implementa el **login con JWT**, la **API de Payment Extract** y la
+**solicitud pública de nuevo usuario** (`POST /api/user-requests`): el
+frontend envía usuario y contraseña, recibe un token y lo manda en cada
+petición protegida como `Authorization: Bearer <token>`.
 
 ## Estructura
 
@@ -12,15 +13,19 @@ src/VendorPortal.Api/
   Program.cs                  JWT Bearer, CORS, OpenAPI, DI
   Controllers/AuthController.cs
   Controllers/PaymentExtractController.cs  GET /api/branches y /api/payment-extracts
+  Controllers/UserRequestsController.cs    POST /api/user-requests (público)
   Models/AuthDtos.cs          LoginRequest, LoginResponse, AuthenticatedUser, errores
   Models/PaymentExtractDtos.cs
-  Repositories/               IPaymentExtractRepository + semilla en memoria
+  Models/UserRequestDtos.cs   payload, respuesta 201 y errores por campo
+  Repositories/               IPaymentExtractRepository / IUserRequestRepository + memoria
   Services/PaymentExtractService.cs  filtros, orden y paginación
+  Services/UserRequestService.cs     validación, captcha y alta de la solicitud
+  Services/DemoCaptchaValidator.cs   captcha demo 1234 (reemplazar en producción)
   Services/AuthService.cs     validación contra el usuario demo de configuración
   Services/JwtTokenService.cs emisión del token
   Services/PasswordHasher.cs  PBKDF2-SHA256
   Configuration/AuthOptions.cs
-tests/VendorPortal.Api.Tests/ tests de integración de login y /me
+tests/VendorPortal.Api.Tests/ tests de integración de login, /me, Payment Extract y user-requests
 ```
 
 ## Cómo correr
@@ -99,7 +104,10 @@ dotnet test
 Cubren login correcto, contraseña incorrecta (401), falta de contraseña
 (400), `/api/auth/me` sin token (401) y con token (200), y Payment Extract:
 branches y búsqueda sin token (401), filtros por filial/status/fechas,
-orden por valor con paginación y parámetros inválidos (400).
+orden por valor con paginación y parámetros inválidos (400), y user-requests:
+alta válida (201, sin secretAnswer ni captchaCode), opcionales vacíos como
+`null`, email demo e insertado duplicados (409), captcha inválido (422) y
+payload inválido (400 con `fields[]`).
 
 ## Payment Extract
 
@@ -135,7 +143,44 @@ curl -s "http://localhost:5080/api/payment-extracts?branch=28644&status=Pending&
   -H "Authorization: Bearer <token>"
 ```
 
+## User Requests (New User)
+
+`POST /api/user-requests` es **público, sin JWT** (es el alta de quien
+todavía no tiene cuenta). Contrato completo en el frontend:
+`docs/api/user-requests-api.md` y `docs/api/user-request-create.example.json`.
+
+- Payload: `contactName` y `department` opcionales (vacío → `null` en la
+  respuesta); `fullName`, `companyName`, `companyTaxId`, `email`,
+  `telephone`, `preferredLanguage` (`pt`|`es`|`en`), `secretQuestion`,
+  `secretAnswer` y `captchaCode` requeridos, con las longitudes del
+  contrato. El email se normaliza a minúsculas.
+- `201` → `{ id (UUID), requestNumber (folio UR-AAAA-NNNNNN secuencial),
+  status: "PENDING_APPROVAL", createdAt (ISO 8601 UTC), ...datos }`, sin
+  `secretAnswer` ni `captchaCode`.
+- `400 VALIDATION_ERROR`, `422 CAPTCHA_INVALID` y
+  `409 EMAIL_ALREADY_REGISTERED`, con la forma común
+  `{ status, error: { code, message, fields: [{ field, code, message }] } }`.
+  Ojo: en este contrato `fields` son objetos; en Payment Extract son
+  `string[]`.
+- `secretAnswer` se guarda solo como hash PBKDF2-SHA256 con salt (nunca en
+  texto plano ni en respuestas). El captcha es **demo**: código fijo `1234`
+  validado en servidor (`DemoCaptchaValidator`), igual que la simulación
+  del frontend. Antes de producción hay que reemplazarlo por el proveedor
+  captcha real y agregar rate limiting al endpoint público.
+- Las solicitudes viven en memoria detrás de `IUserRequestRepository`
+  (se pierden al reiniciar), con el email `demo@schaeffler.example`
+  sembrado como ya registrado para probar el 409. El duplicado y el folio
+  se asignan de forma atómica (thread-safe).
+
+```bash
+curl -s -X POST http://localhost:5080/api/user-requests \
+  -H "Content-Type: application/json" \
+  -d '{"contactName":"María Fernanda López","fullName":"Carlos Castillo León","companyName":"Transportes del Centro S.A. de C.V.","companyTaxId":"12.345.678/0001-90","department":"Logística","email":"carlos.castillo@transportesdelcentro.example","telephone":"+55 11 98765-4321","preferredLanguage":"es","secretQuestion":"¿Cuál es el nombre de tu primera mascota?","secretAnswer":"respuesta-secreta-de-ejemplo","captchaCode":"1234"}'
+```
+
 ## Siguiente paso
 
-Base de datos (usuarios y pagos reales) y `POST /api/user-requests`,
-protegido con el mismo JWT.
+Base de datos (usuarios, pagos y solicitudes reales, con índice único en
+email), proveedor captcha real con rate limiting en el endpoint público y
+flujo de aprobación de solicitudes (`APPROVED` / `REJECTED` + correo de
+activación).
