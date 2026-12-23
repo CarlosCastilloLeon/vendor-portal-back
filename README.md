@@ -1,8 +1,8 @@
 # Vendor Portal — Backend (.NET 10)
 
 API del Schaeffler Vendors Portal Brasil en ASP.NET Core (.NET 10, C#).
-Esta primera entrega implementa el **login con JWT**: el frontend envía
-usuario y contraseña, recibe un token y lo manda en cada petición como
+Implementa el **login con JWT** y la **API de Payment Extract**: el frontend
+envía usuario y contraseña, recibe un token y lo manda en cada petición como
 `Authorization: Bearer <token>`.
 
 ## Estructura
@@ -11,7 +11,11 @@ usuario y contraseña, recibe un token y lo manda en cada petición como
 src/VendorPortal.Api/
   Program.cs                  JWT Bearer, CORS, OpenAPI, DI
   Controllers/AuthController.cs
+  Controllers/PaymentExtractController.cs  GET /api/branches y /api/payment-extracts
   Models/AuthDtos.cs          LoginRequest, LoginResponse, AuthenticatedUser, errores
+  Models/PaymentExtractDtos.cs
+  Repositories/               IPaymentExtractRepository + semilla en memoria
+  Services/PaymentExtractService.cs  filtros, orden y paginación
   Services/AuthService.cs     validación contra el usuario demo de configuración
   Services/JwtTokenService.cs emisión del token
   Services/PasswordHasher.cs  PBKDF2-SHA256
@@ -93,10 +97,45 @@ dotnet test
 ```
 
 Cubren login correcto, contraseña incorrecta (401), falta de contraseña
-(400) y `/api/auth/me` sin token (401) y con token (200).
+(400), `/api/auth/me` sin token (401) y con token (200), y Payment Extract:
+branches y búsqueda sin token (401), filtros por filial/status/fechas,
+orden por valor con paginación y parámetros inválidos (400).
+
+## Payment Extract
+
+Ambos endpoints exigen el JWT (`Authorization: Bearer <token>`); sin token
+responden `401 UNAUTHORIZED`. Los datos son semilla en memoria equivalentes
+a los del mock del frontend (6 filiales, 13 registros), detrás de
+`IPaymentExtractRepository` para cambiarlos por base de datos después.
+
+`GET /api/branches` devuelve el catálogo del dropdown:
+`[{ code, name, city, state }]`. La opción "Todas" de la interfaz equivale
+a no enviar `branch` en la búsqueda.
+
+`GET /api/payment-extracts` con los filtros y ordenamientos de la interfaz:
+
+| Parámetro | Descripción |
+|---|---|
+| `branch` | Código de filial; ausente = todas |
+| `reference` | Búsqueda parcial, sin mayúsculas ni acentos |
+| `status` | Repetible: `Pending` \| `Cleared` \| `Paid` \| `Error`; ausente = todos |
+| `dateField` | `payment` (defecto) \| `due` \| `issue`: fecha a la que aplican `from`/`to` |
+| `from` / `to` | Rango inclusivo `yyyy-MM-dd`; `from` debe ser ≤ `to` |
+| `page` / `size` | Página base 0 (defecto 0) y tamaño 1–100 (defecto 5) |
+| `sort` | `campo,dirección`: `branch`\|`reference`\|`payment`\|`value`\|`status`, `asc`\|`desc` (defecto `payment,desc`; `amount` se acepta como alias de `value`) |
+
+Respuesta `200`: página `{ content, totalElements, totalPages, page, size }`
+con registros `{ branch, reference, issue, posted, due, payment, value,
+type, text, status }` (fechas `dd/MM/yy` y valor con formato, igual que la
+simulación del frontend). Parámetros inválidos responden `400` con
+`{ status, error: { code: "VALIDATION_ERROR", message, fields: [...] } }`.
+
+```bash
+curl -s "http://localhost:5080/api/payment-extracts?branch=28644&status=Pending&status=Cleared&dateField=payment&from=2026-07-01&to=2026-07-31&page=0&size=5&sort=payment,desc" \
+  -H "Authorization: Bearer <token>"
+```
 
 ## Siguiente paso
 
-Base de datos de usuarios y los endpoints ya contratados en el frontend
-(`POST /api/user-requests`, `GET /api/branches`, `GET /api/payment-extracts`),
-protegidos con el mismo JWT.
+Base de datos (usuarios y pagos reales) y `POST /api/user-requests`,
+protegido con el mismo JWT.

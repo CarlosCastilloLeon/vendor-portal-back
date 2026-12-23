@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
 using VendorPortal.Api.Configuration;
 using VendorPortal.Api.Models;
+using VendorPortal.Api.Repositories;
 using VendorPortal.Api.Services;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -25,6 +26,10 @@ if (string.IsNullOrWhiteSpace(jwtOptions.SigningKey) || jwtOptions.SigningKey.Le
 
 builder.Services.AddScoped<AuthService>();
 builder.Services.AddScoped<JwtTokenService>();
+// Payment Extract: hoy datos semilla en memoria; mañana base de datos
+// cambiando solo esta registración.
+builder.Services.AddSingleton<IPaymentExtractRepository, InMemoryPaymentExtractRepository>();
+builder.Services.AddScoped<PaymentExtractService>();
 builder.Services.AddControllers();
 builder.Services.AddOpenApi();
 
