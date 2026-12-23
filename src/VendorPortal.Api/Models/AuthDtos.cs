@@ -18,7 +18,10 @@ public sealed record LoginResponse(
     DateTimeOffset ExpiresAt,
     AuthenticatedUser User);
 
-/// <summary>Forma común de error de la API: { status, error: { code, message } }.</summary>
+/// <summary>Forma común de error: { status, error: { code, message, fields } }.</summary>
 public sealed record ApiErrorResponse(int Status, ApiErrorDetail Error);
 
-public sealed record ApiErrorDetail(string Code, string Message);
+public sealed record ApiErrorDetail(
+    string Code,
+    string Message,
+    string[]? Fields = null);
