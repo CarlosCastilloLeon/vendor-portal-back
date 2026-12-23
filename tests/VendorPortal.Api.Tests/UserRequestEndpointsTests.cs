@@ -24,7 +24,8 @@ public sealed class UserRequestEndpointsTests
         Email: email,
         Telephone: "+5511987654321",
         PreferredLanguage: "es",
-        SecretQuestion: "¿Cuál es el nombre de tu primera mascota?",
+        // Máximo 40 caracteres: la pregunta anterior de ejemplo tenía 41.
+        SecretQuestion: "¿Cuál fue tu primera mascota?",
         SecretAnswer: "respuesta-secreta-de-ejemplo",
         CaptchaCode: "1234");
 
@@ -138,6 +139,56 @@ public sealed class UserRequestEndpointsTests
             f => f.Field == "email" && f.Code == "INVALID_EMAIL");
         Assert.Contains(body.Error.Fields,
             f => f.Field == "preferredLanguage" && f.Code == "INVALID_LANGUAGE");
+    }
+
+    // Máximo 40 caracteres en todas las propiedades capturables que no
+    // son email/telephone (esos tienen su propio formato): con 41 debe
+    // responder 400 VALIDATION_ERROR y el field correspondiente.
+    [Theory]
+    [InlineData("contactName")]
+    [InlineData("fullName")]
+    [InlineData("companyName")]
+    [InlineData("companyTaxId")]
+    [InlineData("department")]
+    [InlineData("secretQuestion")]
+    [InlineData("secretAnswer")]
+    [InlineData("captchaCode")]
+    public async Task Create_FieldWith41Characters_Returns400WithField(string field)
+    {
+        var tooLong = new string('a', 41);
+        var payload = ValidPayload(UniqueEmail());
+        payload = field switch
+        {
+            "contactName" => payload with { ContactName = tooLong },
+            "fullName" => payload with { FullName = tooLong },
+            "companyName" => payload with { CompanyName = tooLong },
+            "companyTaxId" => payload with { CompanyTaxId = tooLong },
+            "department" => payload with { Department = tooLong },
+            "secretQuestion" => payload with { SecretQuestion = tooLong },
+            "secretAnswer" => payload with { SecretAnswer = tooLong },
+            "captchaCode" => payload with { CaptchaCode = tooLong },
+            _ => throw new ArgumentOutOfRangeException(nameof(field), field, null),
+        };
+        var response = await _client.PostAsJsonAsync("/api/user-requests", payload);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var body = await response.Content.ReadFromJsonAsync<FieldErrorApiErrorResponse>();
+        Assert.NotNull(body);
+        Assert.Equal("VALIDATION_ERROR", body.Error.Code);
+        Assert.Contains(body.Error.Fields,
+            f => f.Field == field && f.Code == "TOO_LONG");
+    }
+
+    [Fact]
+    public async Task Create_FieldWith40Characters_Returns201()
+    {
+        var payload = ValidPayload(UniqueEmail()) with
+        {
+            FullName = new string('a', 40),
+        };
+        var response = await _client.PostAsJsonAsync("/api/user-requests", payload);
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
     }
 
     // Patrón ^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,4}$ sobre el email

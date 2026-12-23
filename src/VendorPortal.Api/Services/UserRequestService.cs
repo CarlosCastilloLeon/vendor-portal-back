@@ -29,7 +29,8 @@ public sealed record UserRequestResult(
 /// (400), captcha (422) y email duplicado (409). Email con el patrón
 /// estándar del frontend (normalizado a minúsculas antes de validar,
 /// guardar y comparar duplicados) y telephone solo dígitos con un
-/// único '+' inicial opcional. La respuesta secreta se guarda solo
+/// único '+' inicial opcional. Todas las demás propiedades
+/// capturables tienen máximo 40 caracteres (conservando sus mínimos). La respuesta secreta se guarda solo
 /// como hash PBKDF2 y nunca se devuelve; el captcha no se guarda ni
 /// se devuelve.
 /// </summary>
@@ -57,14 +58,14 @@ public sealed partial class UserRequestService(
         var captchaCode = Trim(request.CaptchaCode);
 
         var fields = new List<ApiFieldError>();
-        CheckLength(fields, "contactName", contactName, required: false, min: 0, max: 120);
-        CheckLength(fields, "fullName", fullName, required: true, min: 3, max: 120);
-        CheckLength(fields, "companyName", companyName, required: true, min: 2, max: 160);
+        CheckLength(fields, "contactName", contactName, required: false, min: 0, max: 40);
+        CheckLength(fields, "fullName", fullName, required: true, min: 3, max: 40);
+        CheckLength(fields, "companyName", companyName, required: true, min: 2, max: 40);
         // El formato del ID fiscal depende del país (CNPJ u otro): aquí
         // solo se exige presencia; la unicidad por empresa queda para
         // cuando exista base de datos.
-        CheckLength(fields, "companyTaxId", companyTaxId, required: true, min: 1, max: 64);
-        CheckLength(fields, "department", department, required: false, min: 0, max: 80);
+        CheckLength(fields, "companyTaxId", companyTaxId, required: true, min: 1, max: 40);
+        CheckLength(fields, "department", department, required: false, min: 0, max: 40);
         if (CheckLength(fields, "email", email, required: true, min: 1, max: 254)
             && !EmailRegex().IsMatch(email))
         {
@@ -90,9 +91,12 @@ public sealed partial class UserRequestService(
             fields.Add(new ApiFieldError(
                 "preferredLanguage", "INVALID_LANGUAGE", "Language must be pt, es or en"));
         }
-        CheckLength(fields, "secretQuestion", secretQuestion, required: true, min: 5, max: 160);
-        CheckLength(fields, "secretAnswer", secretAnswer, required: true, min: 2, max: 160);
-        CheckLength(fields, "captchaCode", captchaCode, required: true, min: 1, max: 512);
+        CheckLength(fields, "secretQuestion", secretQuestion, required: true, min: 5, max: 40);
+        CheckLength(fields, "secretAnswer", secretAnswer, required: true, min: 2, max: 40);
+        // Máximo 40 como el resto de campos capturables (el demo es
+        // "1234"). Al pasar al proveedor captcha real habrá que revisar
+        // este límite: su token podría exceder los 40 caracteres.
+        CheckLength(fields, "captchaCode", captchaCode, required: true, min: 1, max: 40);
 
         if (fields.Count > 0)
         {

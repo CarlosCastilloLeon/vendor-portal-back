@@ -107,7 +107,8 @@ branches y búsqueda sin token (401), filtros por filial/status/fechas,
 orden por valor con paginación y parámetros inválidos (400), y user-requests:
 alta válida (201, sin secretAnswer ni captchaCode), opcionales vacíos como
 `null`, email sembrado e insertado duplicados (409), captcha inválido (422),
-payload inválido (400 con `fields[]`) y los formatos de email/telephone
+payload inválido (400 con `fields[]`), el máximo de 40 caracteres
+(41 → 400 con su `field`, 40 → 201) y los formatos de email/telephone
 (válidos e inválidos, ver abajo).
 
 ## Payment Extract
@@ -153,8 +154,16 @@ todavía no tiene cuenta). Contrato completo en el frontend:
 - Payload: `contactName` y `department` opcionales (vacío → `null` en la
   respuesta); `fullName`, `companyName`, `companyTaxId`, `email`,
   `telephone`, `preferredLanguage` (`pt`|`es`|`en`), `secretQuestion`,
-  `secretAnswer` y `captchaCode` requeridos, con las longitudes del
-  contrato.
+  `secretAnswer` y `captchaCode` requeridos.
+- Longitud máxima **40 caracteres** en `contactName`, `fullName`,
+  `companyName`, `companyTaxId`, `department`, `secretQuestion`,
+  `secretAnswer` y `captchaCode`, conservando los mínimos de cada campo
+  (`fullName` 3, `companyName` 2, `companyTaxId` 1, `secretQuestion` 5,
+  `secretAnswer` 2, `captchaCode` 1; los opcionales sin mínimo). Con 41 o
+  más → `400 VALIDATION_ERROR` con el `field` correspondiente
+  (`TOO_LONG`). Ojo con `captchaCode`: hoy el demo es `1234`, pero al
+  pasar al proveedor captcha real habrá que revisar este límite, porque
+  su token podría exceder los 40 caracteres.
 - Formato de contacto (validación estándar, la misma del frontend):
   - `email`: se normaliza a minúsculas antes de validar, guardar y
     comparar duplicados, y debe cumplir
@@ -189,7 +198,7 @@ todavía no tiene cuenta). Contrato completo en el frontend:
 ```bash
 curl -s -X POST http://localhost:5080/api/user-requests \
   -H "Content-Type: application/json" \
-  -d '{"contactName":"María Fernanda López","fullName":"Carlos Castillo León","companyName":"Transportes del Centro S.A. de C.V.","companyTaxId":"12.345.678/0001-90","department":"Logística","email":"carlos.castillo@transportesdelcentro.com","telephone":"+5511987654321","preferredLanguage":"es","secretQuestion":"¿Cuál es el nombre de tu primera mascota?","secretAnswer":"respuesta-secreta-de-ejemplo","captchaCode":"1234"}'
+  -d '{"contactName":"María Fernanda López","fullName":"Carlos Castillo León","companyName":"Transportes del Centro S.A. de C.V.","companyTaxId":"12.345.678/0001-90","department":"Logística","email":"carlos.castillo@transportesdelcentro.com","telephone":"+5511987654321","preferredLanguage":"es","secretQuestion":"¿Cuál fue tu primera mascota?","secretAnswer":"respuesta-secreta-de-ejemplo","captchaCode":"1234"}'
 ```
 
 ## Siguiente paso
