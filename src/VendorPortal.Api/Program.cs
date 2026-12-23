@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.IdentityModel.Tokens;
 using VendorPortal.Api.Configuration;
 using VendorPortal.Api.Models;
@@ -30,7 +31,47 @@ builder.Services.AddScoped<JwtTokenService>();
 // cambiando solo esta registración.
 builder.Services.AddSingleton<IPaymentExtractRepository, InMemoryPaymentExtractRepository>();
 builder.Services.AddScoped<PaymentExtractService>();
+// User Requests (alta pública): hoy en memoria; mañana base de datos
+// cambiando solo esta registración. El captcha es demo (código 1234)
+// hasta conectar el proveedor real: ver DemoCaptchaValidator.
+builder.Services.AddSingleton<IUserRequestRepository, InMemoryUserRequestRepository>();
+builder.Services.AddScoped<DemoCaptchaValidator>();
+builder.Services.AddScoped<UserRequestService>();
 builder.Services.AddControllers();
+// JSON malformado o tipos inválidos también responden con la forma
+// común de error, no con el ProblemDetails por defecto. User-requests
+// usa fields como objetos { field, code, message } (su contrato); el
+// resto de la API usa fields como string[].
+builder.Services.Configure<ApiBehaviorOptions>(options =>
+{
+    options.InvalidModelStateResponseFactory = context =>
+    {
+        var fieldNames = context.ModelState
+            .Where(entry => entry.Value?.Errors.Count > 0)
+            .Select(entry => NormalizeFieldName(entry.Key))
+            .Distinct()
+            .ToArray();
+        if (fieldNames.Length == 0) fieldNames = ["body"];
+
+        object payload = context.HttpContext.Request.Path.StartsWithSegments("/api/user-requests")
+            ? new FieldErrorApiErrorResponse(
+                StatusCodes.Status400BadRequest,
+                new FieldErrorApiErrorDetail(
+                    "VALIDATION_ERROR",
+                    "Validation failed",
+                    fieldNames
+                        .Select(field => new ApiFieldError(
+                            field, "INVALID_VALUE", "Invalid value"))
+                        .ToArray()))
+            : new ApiErrorResponse(
+                StatusCodes.Status400BadRequest,
+                new ApiErrorDetail(
+                    "VALIDATION_ERROR",
+                    "Datos de la petición inválidos.",
+                    fieldNames));
+        return new ObjectResult(payload) { StatusCode = StatusCodes.Status400BadRequest };
+    };
+});
 builder.Services.AddOpenApi();
 
 // CORS para el frontend local y el demo en Vercel (configurable en "Cors").
@@ -110,6 +151,17 @@ static async Task WriteErrorAsync(HttpResponse response, int status, string code
     await response.WriteAsync(JsonSerializer.Serialize(
         payload,
         new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase }));
+}
+
+static string NormalizeFieldName(string key)
+{
+    // Las claves de ModelState llegan como "$.email", "Email" o "".
+    var name = key.Trim();
+    if (name.StartsWith("$.", StringComparison.Ordinal)) name = name[2..];
+    var lastDot = name.LastIndexOf('.');
+    if (lastDot >= 0) name = name[(lastDot + 1)..];
+    if (name.Length == 0 || name == "request") return "body";
+    return char.ToLowerInvariant(name[0]) + name[1..];
 }
 
 // Necesario para los tests de integración con WebApplicationFactory.
