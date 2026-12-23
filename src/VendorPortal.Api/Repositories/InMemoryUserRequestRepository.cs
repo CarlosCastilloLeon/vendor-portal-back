@@ -3,12 +3,14 @@ namespace VendorPortal.Api.Repositories;
 /// <summary>
 /// Solicitudes en memoria (se pierden al reiniciar la API), listas para
 /// cambiarse por base de datos detrás de <see cref="IUserRequestRepository"/>.
-/// El email demo está sembrado como ya registrado para poder probar el
-/// 409, igual que en la simulación del frontend.
+/// Hay un email sembrado como ya registrado para poder probar el 409.
+/// Es demo@schaeffler.com (no .example) porque el patrón de email
+/// vigente exige TLD de 2 a 4 letras y ".example" ya no pasa la
+/// validación de formato; el usuario demo de login no cambia.
 /// </summary>
 public sealed class InMemoryUserRequestRepository : IUserRequestRepository
 {
-    private const string SeededRegisteredEmail = "demo@schaeffler.example";
+    private const string SeededRegisteredEmail = "demo@schaeffler.com";
 
     private readonly object _lock = new();
     private readonly Dictionary<string, UserRequestRecord> _byEmail =
