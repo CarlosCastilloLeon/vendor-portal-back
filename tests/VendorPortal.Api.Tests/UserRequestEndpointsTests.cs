@@ -22,14 +22,15 @@ public sealed class UserRequestEndpointsTests
         CompanyTaxId: "12.345.678/0001-90",
         Department: "Logística",
         Email: email,
-        Telephone: "+55 11 98765-4321",
+        Telephone: "+5511987654321",
         PreferredLanguage: "es",
         SecretQuestion: "¿Cuál es el nombre de tu primera mascota?",
         SecretAnswer: "respuesta-secreta-de-ejemplo",
         CaptchaCode: "1234");
 
+    // TLD de 2 a 4 letras: ".example" ya no pasa el patrón de email.
     private static string UniqueEmail() =>
-        $"solicitante-{Guid.NewGuid():N}@transportesdelcentro.example";
+        $"solicitante-{Guid.NewGuid():N}@transportesdelcentro.com";
 
     [Fact]
     public async Task Create_ValidPayload_Returns201WithoutSecretOrCaptcha()
@@ -54,6 +55,7 @@ public sealed class UserRequestEndpointsTests
         Assert.Matches(@"^UR-\d{4}-\d{6}$", body.RequestNumber);
         Assert.Equal("PENDING_APPROVAL", body.Status);
         Assert.Equal(email, body.Email); // normalizado a minúsculas
+        Assert.Equal("+5511987654321", body.Telephone); // '+' inicial válido
         Assert.Equal("es", body.PreferredLanguage);
     }
 
@@ -77,8 +79,10 @@ public sealed class UserRequestEndpointsTests
     [Fact]
     public async Task Create_SeededDemoEmail_Returns409()
     {
+        // Mayúsculas: se normaliza a minúsculas antes de comparar con
+        // el email sembrado demo@schaeffler.com.
         var response = await _client.PostAsJsonAsync(
-            "/api/user-requests", ValidPayload("DEMO@schaeffler.example"));
+            "/api/user-requests", ValidPayload("DEMO@schaeffler.com"));
 
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
         var body = await response.Content.ReadFromJsonAsync<FieldErrorApiErrorResponse>();
@@ -134,5 +138,66 @@ public sealed class UserRequestEndpointsTests
             f => f.Field == "email" && f.Code == "INVALID_EMAIL");
         Assert.Contains(body.Error.Fields,
             f => f.Field == "preferredLanguage" && f.Code == "INVALID_LANGUAGE");
+    }
+
+    // Patrón ^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,4}$ sobre el email
+    // normalizado a minúsculas.
+    [Theory]
+    [InlineData("no-es-un-email")]
+    [InlineData("carlos@transportesdelcentro.example")] // TLD de más de 4
+    [InlineData("carlos@transportesdelcentro.c")] // TLD de 1
+    [InlineData("carlos@transportesdelcentro")] // sin TLD
+    [InlineData("carlos castillo@transportesdelcentro.com")] // espacio
+    [InlineData("carlos@@transportesdelcentro.com")]
+    public async Task Create_InvalidEmail_Returns400WithEmailField(string email)
+    {
+        var response = await _client.PostAsJsonAsync(
+            "/api/user-requests", ValidPayload(email));
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var body = await response.Content.ReadFromJsonAsync<FieldErrorApiErrorResponse>();
+        Assert.NotNull(body);
+        Assert.Equal("VALIDATION_ERROR", body.Error.Code);
+        Assert.Contains(body.Error.Fields,
+            f => f.Field == "email" && f.Code == "INVALID_EMAIL");
+    }
+
+    // Patrón ^\+?\d{1,15}$: '+' único y solo al inicio, 1 a 15 dígitos.
+    [Theory]
+    [InlineData("55+11987654321")] // '+' en medio
+    [InlineData("++5511987654321")] // doble '+'
+    [InlineData("+1234567890123456")] // 16 dígitos
+    [InlineData("1234567890123456")] // 16 dígitos sin '+'
+    [InlineData("+55 11 98765-4321")] // espacios y guión (formato anterior)
+    [InlineData("(55)11987654321")] // paréntesis
+    [InlineData("5511abc54321")] // letras
+    [InlineData("+")] // sin dígitos
+    public async Task Create_InvalidTelephone_Returns400WithTelephoneField(
+        string telephone)
+    {
+        var payload = ValidPayload(UniqueEmail()) with { Telephone = telephone };
+        var response = await _client.PostAsJsonAsync("/api/user-requests", payload);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var body = await response.Content.ReadFromJsonAsync<FieldErrorApiErrorResponse>();
+        Assert.NotNull(body);
+        Assert.Equal("VALIDATION_ERROR", body.Error.Code);
+        Assert.Contains(body.Error.Fields,
+            f => f.Field == "telephone" && f.Code == "INVALID_TELEPHONE");
+    }
+
+    [Theory]
+    [InlineData("5511987654321")] // sin '+'
+    [InlineData("+123456789012345")] // 15 dígitos con '+', el máximo
+    [InlineData("1")] // 1 dígito, el mínimo
+    public async Task Create_ValidTelephone_Returns201(string telephone)
+    {
+        var payload = ValidPayload(UniqueEmail()) with { Telephone = telephone };
+        var response = await _client.PostAsJsonAsync("/api/user-requests", payload);
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var body = await response.Content.ReadFromJsonAsync<UserRequestCreatedResponse>();
+        Assert.NotNull(body);
+        Assert.Equal(telephone, body.Telephone);
     }
 }

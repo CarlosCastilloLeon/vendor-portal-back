@@ -106,8 +106,9 @@ Cubren login correcto, contraseña incorrecta (401), falta de contraseña
 branches y búsqueda sin token (401), filtros por filial/status/fechas,
 orden por valor con paginación y parámetros inválidos (400), y user-requests:
 alta válida (201, sin secretAnswer ni captchaCode), opcionales vacíos como
-`null`, email demo e insertado duplicados (409), captcha inválido (422) y
-payload inválido (400 con `fields[]`).
+`null`, email sembrado e insertado duplicados (409), captcha inválido (422),
+payload inválido (400 con `fields[]`) y los formatos de email/telephone
+(válidos e inválidos, ver abajo).
 
 ## Payment Extract
 
@@ -153,7 +154,18 @@ todavía no tiene cuenta). Contrato completo en el frontend:
   respuesta); `fullName`, `companyName`, `companyTaxId`, `email`,
   `telephone`, `preferredLanguage` (`pt`|`es`|`en`), `secretQuestion`,
   `secretAnswer` y `captchaCode` requeridos, con las longitudes del
-  contrato. El email se normaliza a minúsculas.
+  contrato.
+- Formato de contacto (validación estándar, la misma del frontend):
+  - `email`: se normaliza a minúsculas antes de validar, guardar y
+    comparar duplicados, y debe cumplir
+    `^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,4}$`. Ojo: el TLD queda en
+    2 a 4 letras, así que un dominio `.example` ya no pasa. Inválido →
+    `400 VALIDATION_ERROR` con field `email` (`INVALID_EMAIL`).
+  - `telephone`: debe cumplir `^\+?\d{1,15}$`, es decir solo dígitos
+    (1 a 15) con un único `+` opcional al inicio; sin espacios,
+    guiones, paréntesis ni letras (el formato `+55 11 98765-4321` ya
+    no pasa: va `+5511987654321`). Inválido → `400 VALIDATION_ERROR`
+    con field `telephone` (`INVALID_TELEPHONE`).
 - `201` → `{ id (UUID), requestNumber (folio UR-AAAA-NNNNNN secuencial),
   status: "PENDING_APPROVAL", createdAt (ISO 8601 UTC), ...datos }`, sin
   `secretAnswer` ni `captchaCode`.
@@ -168,14 +180,16 @@ todavía no tiene cuenta). Contrato completo en el frontend:
   del frontend. Antes de producción hay que reemplazarlo por el proveedor
   captcha real y agregar rate limiting al endpoint público.
 - Las solicitudes viven en memoria detrás de `IUserRequestRepository`
-  (se pierden al reiniciar), con el email `demo@schaeffler.example`
-  sembrado como ya registrado para probar el 409. El duplicado y el folio
+  (se pierden al reiniciar), con el email `demo@schaeffler.com`
+  sembrado como ya registrado para probar el 409 (con `.com` porque
+  `.example` ya no pasa el patrón de email; el usuario demo de login
+  sigue siendo `demo@schaeffler.example`). El duplicado y el folio
   se asignan de forma atómica (thread-safe).
 
 ```bash
 curl -s -X POST http://localhost:5080/api/user-requests \
   -H "Content-Type: application/json" \
-  -d '{"contactName":"María Fernanda López","fullName":"Carlos Castillo León","companyName":"Transportes del Centro S.A. de C.V.","companyTaxId":"12.345.678/0001-90","department":"Logística","email":"carlos.castillo@transportesdelcentro.example","telephone":"+55 11 98765-4321","preferredLanguage":"es","secretQuestion":"¿Cuál es el nombre de tu primera mascota?","secretAnswer":"respuesta-secreta-de-ejemplo","captchaCode":"1234"}'
+  -d '{"contactName":"María Fernanda López","fullName":"Carlos Castillo León","companyName":"Transportes del Centro S.A. de C.V.","companyTaxId":"12.345.678/0001-90","department":"Logística","email":"carlos.castillo@transportesdelcentro.com","telephone":"+5511987654321","preferredLanguage":"es","secretQuestion":"¿Cuál es el nombre de tu primera mascota?","secretAnswer":"respuesta-secreta-de-ejemplo","captchaCode":"1234"}'
 ```
 
 ## Siguiente paso

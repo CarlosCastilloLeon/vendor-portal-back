@@ -26,9 +26,12 @@ public sealed record UserRequestResult(
 /// <summary>
 /// Alta pública de solicitud de nuevo usuario (POST /api/user-requests).
 /// Orden igual que la simulación del frontend: validación de campos
-/// (400), captcha (422) y email duplicado (409). La respuesta secreta
-/// se guarda solo como hash PBKDF2 y nunca se devuelve; el captcha no
-/// se guarda ni se devuelve.
+/// (400), captcha (422) y email duplicado (409). Email con el patrón
+/// estándar del frontend (normalizado a minúsculas antes de validar,
+/// guardar y comparar duplicados) y telephone solo dígitos con un
+/// único '+' inicial opcional. La respuesta secreta se guarda solo
+/// como hash PBKDF2 y nunca se devuelve; el captcha no se guarda ni
+/// se devuelve.
 /// </summary>
 public sealed partial class UserRequestService(
     IUserRequestRepository repository,
@@ -67,8 +70,12 @@ public sealed partial class UserRequestService(
         {
             fields.Add(new ApiFieldError("email", "INVALID_EMAIL", "Invalid email format"));
         }
-        if (CheckLength(fields, "telephone", telephone, required: true, min: 1, max: 32)
-            && !IsValidTelephone(telephone))
+        if (telephone.Length == 0)
+        {
+            fields.Add(new ApiFieldError(
+                "telephone", "REQUIRED", "Field is required"));
+        }
+        else if (!TelephoneRegex().IsMatch(telephone))
         {
             fields.Add(new ApiFieldError(
                 "telephone", "INVALID_TELEPHONE", "Invalid telephone format"));
@@ -181,15 +188,6 @@ public sealed partial class UserRequestService(
         return true;
     }
 
-    private static bool IsValidTelephone(string telephone)
-    {
-        // Internacional recomendado (E.164), pero se acepta el formato
-        // con espacios del ejemplo del contrato: +55 11 98765-4321.
-        var digits = telephone.Count(char.IsDigit);
-        return digits is >= 7 and <= 15
-            && telephone.All(c => char.IsDigit(c) || c is '+' or ' ' or '-' or '(' or ')');
-    }
-
     private static string Trim(string? value) => (value ?? string.Empty).Trim();
 
     private static string? Nullable(string? value)
@@ -198,6 +196,17 @@ public sealed partial class UserRequestService(
         return trimmed.Length == 0 ? null : trimmed;
     }
 
-    [GeneratedRegex(@"^[^\s@]+@[^\s@]+\.[^\s@]+$")]
+    // Patrón estándar pedido para el email, el mismo del frontend.
+    // Se aplica sobre el valor ya normalizado a minúsculas, por eso
+    // las clases solo llevan minúsculas. Ojo: el TLD queda en 2 a 4
+    // letras, así que dominios como ".example" no pasan.
+    [GeneratedRegex(@"^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,4}$")]
     private static partial Regex EmailRegex();
+
+    // Solo dígitos (1 a 15) con un único '+' opcional al inicio: sin
+    // espacios, guiones, paréntesis ni letras. ECMAScript hace que
+    // \d sea solo 0-9, igual que en el frontend (en .NET, sin esa
+    // opción, \d también acepta dígitos Unicode de otros alfabetos).
+    [GeneratedRegex(@"^\+?\d{1,15}$", RegexOptions.ECMAScript)]
+    private static partial Regex TelephoneRegex();
 }
