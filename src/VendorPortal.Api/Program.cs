@@ -18,9 +18,9 @@ var jwtOptions = builder.Configuration.GetSection(JwtOptions.SectionName).Get<Jw
 if (string.IsNullOrWhiteSpace(jwtOptions.SigningKey) || jwtOptions.SigningKey.Length < 32)
 {
     throw new InvalidOperationException(
-        "Falta Jwt:SigningKey (mínimo 32 caracteres). En desarrollo viene de " +
-        "appsettings.Development.json; en producción debe venir de la variable " +
-        "de entorno Jwt__SigningKey o de un secreto.");
+        "Falta Jwt:SigningKey (mínimo 32 caracteres). En desarrollo configúrala " +
+        "con user-secrets; en producción debe venir de la variable " +
+        "de entorno Jwt__SigningKey o de un secreto. Nunca la pongas en el repo.");
 }
 
 builder.Services.AddScoped<AuthService>();

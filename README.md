@@ -21,9 +21,12 @@ tests/VendorPortal.Api.Tests/ tests de integración de login y /me
 
 ## Cómo correr
 
-Requiere el SDK de .NET 10.
+Requiere el SDK de .NET 10. La clave de firma JWT no va en el repo:
+antes del primer arranque configúrala en user-secrets con una clave
+larga y aleatoria de al menos 32 caracteres.
 
 ```bash
+dotnet user-secrets set "Jwt:SigningKey" "<clave-larga-y-aleatoria>" --project src/VendorPortal.Api
 dotnet run --project src/VendorPortal.Api
 ```
 
@@ -69,8 +72,9 @@ con la misma forma de error.
 | `DemoUser` | usuario demo temporal y su hash PBKDF2 |
 | `Cors` | orígenes permitidos: frontend local y demo en Vercel |
 
-La clave de firma de `appsettings.Development.json` es **solo para
-desarrollo local**. En producción debe venir de la variable de entorno
+La clave de firma **nunca va en el repo**, tampoco en
+`appsettings.Development.json`. En desarrollo va en user-secrets y en
+producción debe venir de la variable de entorno
 `Jwt__SigningKey` (mínimo 32 caracteres) o de un secreto, y hay que
 **cambiar el usuario demo** antes de exponer la API: el siguiente paso es
 mover los usuarios a base de datos con contraseñas hasheadas y retirar la
@@ -79,7 +83,6 @@ sección `DemoUser`.
 Ejemplo con user-secrets en desarrollo:
 
 ```bash
-dotnet user-secrets init --project src/VendorPortal.Api
 dotnet user-secrets set "Jwt:SigningKey" "<clave-larga-y-aleatoria>" --project src/VendorPortal.Api
 ```
 

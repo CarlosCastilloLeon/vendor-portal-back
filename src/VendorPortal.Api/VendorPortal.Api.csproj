@@ -5,6 +5,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>VendorPortal.Api</RootNamespace>
+    <UserSecretsId>vendor-portal-api-dev</UserSecretsId>
   </PropertyGroup>
 
   <ItemGroup>
